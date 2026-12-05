@@ -24,7 +24,7 @@ from artifact_host import storage
 from artifact_host.rendering import CACHE_DIR, render_bundle
 from artifact_host import read_access
 from artifact_host.rate_limit import RateLimit, client_address
-from artifact_host.icons import csp_sources
+from artifact_host.icons import csp_sources, link_tags
 from artifact_host.isolation import DENY_CSP, content_policy, remembered_read_context, resource_paths
 
 ROOT = storage.ROOT
@@ -528,7 +528,7 @@ def create_app(private=False):
                 alias = connection.execute('SELECT slug FROM aliases WHERE artifact_id=?', (row['id'],)).fetchone()
             paths = resource_paths(row, alias['slug'] if alias and app.config['READABLE_URLS'] else None, request.script_root)
             resource_prefix = request.script_root + '/_r/' + row['id'] + '/' + (grant or read_access.resource_grant(row)) + '/' if row['read_password_hash'] else None
-            policy = content_policy(PUBLIC, [resource_prefix] if resource_prefix else paths, resource_base=bool(resource_prefix))
+            policy = content_policy(PUBLIC, [resource_prefix] if resource_prefix else paths, resource_base=bool(resource_prefix), icon_prefix=request.script_root)
             if request.method == 'POST':
                 if not row['read_password_hash']:
                     abort(405)
@@ -565,7 +565,8 @@ def create_app(private=False):
             identifier = row['id']
             name = name or row['entry']
 
-            def html_response(source):
+            def html_response(source, icons=False):
+                prefix = b''
                 if resource_prefix:
                     # First base wins. CSP allows only this resource directory;
                     # later uploaded bases cannot authorize a different bundle.
@@ -573,7 +574,11 @@ def create_app(private=False):
                     parent = Path(name).parent.as_posix()
                     directory = '' if parent == '.' else quote(parent, safe='/') + '/'
                     base = PUBLIC + resource_prefix + directory
-                    prefix = b'<!doctype html><base href="' + escape(base, quote=True).encode() + b'">'
+                    prefix += b'<!doctype html><base href="' + escape(base, quote=True).encode() + b'">'
+                if icons:
+                    # Use the live mount. Cached Markdown must not store PUBLIC_PATH.
+                    prefix += link_tags(request.script_root).encode()
+                if prefix:
                     def body():
                         try:
                             yield prefix
@@ -600,7 +605,7 @@ def create_app(private=False):
                         rendered = None
                     if rendered is not None:
                         source.close()
-                        return html_response(rendered)
+                        return html_response(rendered, icons=True)
                 if extension == '.html':
                     return html_response(source)
                 types = {'.html':'text/html', '.css':'text/css', '.js':'text/javascript', '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.gif':'image/gif', '.webp':'image/webp', '.pdf':'application/pdf'}

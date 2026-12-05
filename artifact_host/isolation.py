@@ -15,10 +15,10 @@ def resource_paths(row, alias=None, prefix=''):
     return [prefix + path for path in paths]
 
 
-def content_policy(origin, paths, resource_base=False):
+def content_policy(origin, paths, resource_base=False, icon_prefix=None):
     sources = ' '.join(origin + quote(path, safe='/') for path in paths)
     # Sandbox makes the document origin opaque, so 'self' would not match these files.
-    icons = csp_sources(origin, mount_prefix())
+    icons = csp_sources(origin, mount_prefix() if icon_prefix is None else icon_prefix)
     return ("sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' " + sources
             + "; style-src 'unsafe-inline' " + sources + '; img-src data: ' + sources + ' ' + icons
             + '; font-src ' + sources

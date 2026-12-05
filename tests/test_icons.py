@@ -3,6 +3,7 @@ import struct
 import unittest
 from unittest.mock import patch
 import test_service
+from artifact_host import storage
 from artifact_host.app import PUBLIC, create_app
 from artifact_host.icons import link_tags
 
@@ -76,31 +77,34 @@ class Icons(unittest.TestCase):
         locked.close()
 
     def test_public_mount_prefixes_icon_urls(self):
-        with patch.dict(os.environ, {'PUBLIC_PATH': '/a'}):
-            value = self.upload(data=b'# Mounted notes\n').json
-            with patch('artifact_host.app.PUBLIC_PATH', '/a'):
-                mounted = create_app(False)
-            mounted.config['SERVER_NAME'] = '127.0.0.1'
-            client = mounted.test_client()
-            icon = client.get('/a/favicon.svg', headers={'Sec-Fetch-Dest': 'image'})
-            self.assertEqual(icon.status_code, 200)
-            self.assertEqual(icon.mimetype, 'image/svg+xml')
-            self.assertNotIn('Location', icon.headers)
-            icon.close()
-            missing = client.get('/favicon.svg')
-            self.assertEqual(missing.status_code, 404)
-            missing.close()
-            rendered = self.get(value)
-            self.assertIn(link_tags('/a').encode(), rendered.data)
-            self.assertIn(PUBLIC + '/a/favicon.svg', rendered.headers['Content-Security-Policy'])
-            self.assertNotIn("'self'", rendered.headers['Content-Security-Policy'])
-            item = self.upload('notes.txt', b'secret').json
-            self.assertEqual(self.private.post('/api/artifacts/' + item['id'] + '/access', json={'password': 'mount-password'}, headers=self.headers()).status_code, 200)
-            locked = client.get('/a/s/' + item['id'] + '/' + item['slug'] + '/')
-            self.assertEqual(locked.status_code, 401)
-            self.assertIn(link_tags('/a').encode(), locked.data)
-            self.assertIn(PUBLIC + '/a/apple-touch-icon.png', locked.headers['Content-Security-Policy'])
-            self.assertIn("form-action 'self'", locked.headers['Content-Security-Policy'])
-            locked.close()
-            self.assertEqual(link_tags('//evil.example'), link_tags(''))
-            self.assertEqual(link_tags('/a/../x'), link_tags(''))
+        value = self.upload(data=b'# Mounted notes\n').json
+        cached = (storage.ROOT / value['id'] / '.artifact-render' / 'README.md').read_bytes()
+        self.assertNotIn(b'rel="icon"', cached)
+        with patch('artifact_host.app.PUBLIC_PATH', '/a'):
+            mounted = create_app(False)
+        mounted.config['SERVER_NAME'] = '127.0.0.1'
+        client = mounted.test_client()
+        icon = client.get('/a/favicon.svg', headers={'Sec-Fetch-Dest': 'image'})
+        self.assertEqual(icon.status_code, 200)
+        self.assertEqual(icon.mimetype, 'image/svg+xml')
+        self.assertNotIn('Location', icon.headers)
+        icon.close()
+        missing = client.get('/favicon.svg')
+        self.assertEqual(missing.status_code, 404)
+        missing.close()
+        rendered = client.get('/a/s/' + value['id'] + '/' + value['slug'] + '/')
+        self.assertIn(link_tags('/a').encode(), rendered.data)
+        self.assertLess(rendered.data.index(b'rel="icon"'), rendered.data.index(b'</head>'))
+        self.assertIn(PUBLIC + '/a/favicon.svg', rendered.headers['Content-Security-Policy'])
+        self.assertNotIn("'self'", rendered.headers['Content-Security-Policy'])
+        rendered.close()
+        item = self.upload('notes.txt', b'secret').json
+        self.assertEqual(self.private.post('/api/artifacts/' + item['id'] + '/access', json={'password': 'mount-password'}, headers=self.headers()).status_code, 200)
+        locked = client.get('/a/s/' + item['id'] + '/' + item['slug'] + '/')
+        self.assertEqual(locked.status_code, 401)
+        self.assertIn(link_tags('/a').encode(), locked.data)
+        self.assertIn(PUBLIC + '/a/apple-touch-icon.png', locked.headers['Content-Security-Policy'])
+        self.assertIn("form-action 'self'", locked.headers['Content-Security-Policy'])
+        locked.close()
+        self.assertEqual(link_tags('//evil.example'), link_tags(''))
+        self.assertEqual(link_tags('/a/../x'), link_tags(''))
