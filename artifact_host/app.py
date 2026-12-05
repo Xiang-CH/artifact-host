@@ -8,6 +8,7 @@ import secrets
 import shutil
 import sqlite3
 import time
+import unicodedata
 import zipfile
 import base64
 from pathlib import Path
@@ -234,16 +235,55 @@ def create_app(private=False):
                 rows = connection.execute(query + ' ORDER BY artifacts.rowid LIMIT 100 OFFSET ?', params + (offset,)).fetchall()
                 return jsonify([dict({key: row[key] for key in row.keys() if key not in ('read_password_hash', 'read_cookie_key')}, password_protected=bool(row['read_password_hash']), url=share_url(row)) for row in rows])
 
-        @app.route('/api/tokens', methods=['GET', 'POST'])
+        def read_token_name(secret, *, optional=False):
+            # Authenticate before reading the bounded body, without holding a writer lock.
+            with storage.database() as connection:
+                authenticate(connection, secret, owner=True)
+            length = request.content_length
+            if optional and not length and not request.headers.get('Transfer-Encoding'):
+                return ''
+            if length is None or length > 2048:
+                abort(413)
+            data = request.get_json()
+            if not isinstance(data, dict):
+                abort(400)
+            name = data.get('name', '' if optional else None)
+            if not isinstance(name, str):
+                abort(400)
+            name = name.strip()
+            if len(name) > 80 or any(unicodedata.category(char) in ('Cc', 'Cs', 'Zl', 'Zp') for char in name):
+                abort(400)
+            return name
+
+        @app.get('/api/tokens')
         def tokens():
             with storage.database() as connection:
                 connection.execute('BEGIN IMMEDIATE')
                 authenticate(connection, credential(), owner=True)
-                if request.method == 'POST':
-                    if connection.execute('SELECT count(*) FROM tokens').fetchone()[0] >= 1000:
-                        abort(413)
-                    return storage.issue_token(connection), 201
-                return jsonify([dict(row) for row in connection.execute('SELECT id,owner FROM tokens')])
+                return jsonify([dict(row) for row in connection.execute('SELECT id,owner,name FROM tokens')])
+
+        @app.post('/api/tokens')
+        def create_token():
+            secret = credential()
+            name = read_token_name(secret, optional=True)
+            with storage.database() as connection:
+                connection.execute('BEGIN IMMEDIATE')
+                authenticate(connection, secret, owner=True)
+                if connection.execute('SELECT count(*) FROM tokens').fetchone()[0] >= 1000:
+                    abort(413)
+                return storage.issue_token(connection, name=name), 201
+
+        @app.patch('/api/tokens/<identifier>')
+        def rename_token(identifier):
+            secret = credential()
+            name = read_token_name(secret)
+            with storage.database() as connection:
+                connection.execute('BEGIN IMMEDIATE')
+                authenticate(connection, secret, owner=True)
+                result = connection.execute('UPDATE tokens SET name=? WHERE id=?', (name, identifier))
+                if not result.rowcount:
+                    abort(404)
+            return {'id': identifier, 'name': name}
 
         @app.delete('/api/tokens/<identifier>')
         def revoke_token(identifier):

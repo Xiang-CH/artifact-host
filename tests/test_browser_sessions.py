@@ -16,6 +16,12 @@ class BrowserSessions(unittest.TestCase):
         self.assertEqual(self.private.get('/api/tokens').status_code,401)
         self.assertEqual(self.private.post('/api/tokens',headers={'X-Artifact-UI':'1'}).status_code,403)
         self.assertEqual(self.private.post('/api/tokens',headers=dict(ui,Origin='https://evil.example')).status_code,403)
+        path = '/api/tokens/' + self.agent_id
+        label = {'name': 'Dashboard key'}
+        self.assertEqual(self.private.patch(path, headers={'Origin':'http://localhost'}, json=label).status_code, 401)
+        self.assertEqual(self.private.patch(path, headers={'X-Artifact-UI':'1'}, json=label).status_code, 403)
+        self.assertEqual(self.private.patch(path, headers=dict(ui,Origin='https://evil.example'), json=label).status_code, 403)
+        self.assertEqual(self.private.patch(path, headers=ui, json=label).status_code, 200)
         cookie=self.private.get_cookie('artifact_session',path='/api').value
         self.assertEqual(self.private.delete('/api/session',headers=ui).status_code,200)
         self.private.set_cookie('artifact_session',cookie,path='/api')

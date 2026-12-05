@@ -168,10 +168,20 @@ def main():
         browser('wait','--fn','document.getElementById("token-details").open')
         browser('eval', 'document.querySelector("#new-token").scrollIntoView({block:"center"})')
         browser('click','#new-token')
+        browser('fill','#token-name','构建 Agent')
+        browser('click','#token-save')
         browser('wait','--fn','document.querySelectorAll("#tokens p").length === 2')
         result['token_created_once']=evaluate('document.querySelector("#status").textContent.startsWith("请立即保存")')
+        browser('wait','--fn','document.querySelector("#tokens").textContent.includes("构建 Agent")')
+        browser('click','#tokens .token-row:has(.token-revoke) .token-rename')
+        assert evaluate('document.getElementById("token-name").value') == '构建 Agent'
+        browser('fill','#token-name','<b>发布 Agent</b>')
+        browser('click','#token-save')
+        browser('wait','--fn','document.querySelector("#tokens").textContent.includes("<b>发布 Agent</b>")')
         browser('open',EndToEnd.api)
         browser('wait','--fn','document.querySelectorAll("#artifacts p").length === 2')
+        browser('wait','--fn','document.querySelector("#tokens").textContent.includes("<b>发布 Agent</b>")')
+        result['token_name_persisted_as_text']=True
         result['dashboard_no_raw_token_storage']=evaluate('document.querySelector("#key").value==="" && document.cookie===""')
         browser('select','#theme','dark')
         browser('open',EndToEnd.api)
@@ -201,7 +211,7 @@ def main():
         browser('click','#read-access-form button.primary')
         browser('wait','--fn','!document.getElementById("read-access").open')
         result['dashboard_access_dialog']=True
-        browser('click','#tokens button')
+        browser('click','#tokens .token-revoke')
         browser('dialog','accept')
         browser('wait','--fn','document.querySelectorAll("#tokens p").length === 1')
         result['token_revoked']=True

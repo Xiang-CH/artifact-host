@@ -49,6 +49,8 @@ def initialize():
         connection.executescript('CREATE TABLE IF NOT EXISTS tokens(id TEXT PRIMARY KEY, hash TEXT, owner INTEGER); CREATE TABLE IF NOT EXISTS artifacts(id TEXT PRIMARY KEY, owner TEXT, entry TEXT, size INTEGER, expires REAL, revoked INTEGER DEFAULT 0);')
         # Serialize the additive migration across both service processes.
         connection.execute('BEGIN IMMEDIATE')
+        if 'name' not in {r[1] for r in connection.execute('PRAGMA table_info(tokens)')}:
+            connection.execute("ALTER TABLE tokens ADD COLUMN name TEXT NOT NULL DEFAULT ''")
         if 'slug' not in {r[1] for r in connection.execute('PRAGMA table_info(artifacts)')}:
             connection.execute('ALTER TABLE artifacts ADD COLUMN slug TEXT')
         columns = {r[1] for r in connection.execute('PRAGMA table_info(artifacts)')}
@@ -63,11 +65,11 @@ def initialize():
 def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
-def issue_token(connection, owner=False):
+def issue_token(connection, owner=False, *, name=''):
     secret = secrets.token_urlsafe(32)
     identifier = secrets.token_hex(8)
-    connection.execute('INSERT INTO tokens VALUES(?,?,?)', (identifier, digest(secret), int(owner)))
-    return {'id': identifier, 'token': secret}
+    connection.execute('INSERT INTO tokens(id,hash,owner,name) VALUES(?,?,?,?)', (identifier, digest(secret), int(owner), name))
+    return {'id': identifier, 'token': secret, 'name': name}
 
 def make_slug(title):
     title = unicodedata.normalize('NFKD', title).encode('ascii', 'ignore').decode().lower()

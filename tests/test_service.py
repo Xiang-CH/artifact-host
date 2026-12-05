@@ -64,11 +64,57 @@ class Service(unittest.TestCase):
         self.assertEqual(self.private.post('/api/tokens',headers=self.headers()).status_code,403)
         issued=self.private.post('/api/tokens',headers=self.headers(self.owner))
         self.assertEqual(issued.status_code,201)
+        self.assertEqual(issued.json['name'],'')
         self.assertEqual(self.upload(secret=issued.json['token']).status_code,201)
         self.assertEqual(self.private.delete('/api/tokens/'+self.agent_id,headers=self.headers(self.owner)).status_code,204)
         self.assertEqual(self.upload().status_code,401)
         self.assertEqual(self.private.delete('/api/artifacts/'+value['id'],headers=self.headers()).status_code,401)
         self.assertEqual(self.private.delete('/api/tokens/'+self.owner_id,headers=self.headers(self.owner)).status_code,404)
+
+    def test_token_names_are_owner_managed_labels(self):
+        owner_headers = self.headers(self.owner)
+        issued = self.private.post('/api/tokens', headers=owner_headers, json={'name': '  构建 Agent  '})
+        self.assertEqual(issued.status_code, 201)
+        self.assertEqual(issued.json['name'], '构建 Agent')
+        path = '/api/tokens/' + issued.json['id']
+        listed = self.private.get('/api/tokens', headers=owner_headers)
+        self.assertEqual(next(row for row in listed.json if row['id'] == issued.json['id']),
+                         {'id': issued.json['id'], 'owner': 0, 'name': '构建 Agent'})
+
+        self.assertEqual(self.private.patch(path, json={'name': 'blocked'}).status_code, 401)
+        self.assertEqual(self.private.patch(path, headers=self.headers(issued.json['token']),
+                                           json={'name': 'blocked'}).status_code, 403)
+        for invalid in ({}, {'name': None}, {'name': 5}, {'name': '😀' * 81}, {'name': 'a\x00b'}):
+            with self.subTest(payload=invalid):
+                self.assertEqual(self.private.patch(path, headers=owner_headers, json=invalid).status_code, 400)
+        self.assertEqual(self.private.post('/api/tokens', headers=owner_headers, json={'name': []}).status_code, 400)
+        self.assertEqual(self.private.patch(path, headers=owner_headers, json={'name': 'x' * 2048}).status_code, 413)
+        self.assertEqual(self.private.get('/api/tokens', headers=owner_headers).json, listed.json)
+
+        name = '😀' * 80
+        renamed = self.private.patch(path, headers=owner_headers, json={'name': ' ' + name + ' '})
+        self.assertEqual(renamed.status_code, 200)
+        self.assertEqual(renamed.json, {'id': issued.json['id'], 'name': name})
+        self.assertEqual(self.upload(secret=issued.json['token']).status_code, 201)
+        cleared = self.private.patch(path, headers=owner_headers, json={'name': ' '})
+        self.assertEqual(cleared.json, {'id': issued.json['id'], 'name': ''})
+        self.assertEqual(self.private.delete(path, headers=owner_headers).status_code, 204)
+        self.assertEqual(self.private.patch(path, headers=owner_headers, json={'name': 'gone'}).status_code, 404)
+
+    def test_legacy_token_database_migrates_without_changing_credentials(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(storage, 'ROOT', Path(directory)):
+            with storage.database() as connection:
+                connection.execute('CREATE TABLE tokens(id TEXT PRIMARY KEY, hash TEXT, owner INTEGER)')
+                connection.execute('INSERT INTO tokens VALUES(?,?,1)', (self.owner_id, storage.digest(self.owner)))
+            storage.initialize()
+            headers = self.headers(self.owner)
+            self.assertEqual(self.private.get('/api/tokens', headers=headers).json,
+                             [{'id': self.owner_id, 'owner': 1, 'name': ''}])
+            changed = self.private.patch('/api/tokens/' + self.owner_id, headers=headers, json={'name': 'Primary'})
+            self.assertEqual(changed.status_code, 200)
+            storage.initialize()
+            self.assertEqual(self.private.get('/api/tokens', headers=headers).json,
+                             [{'id': self.owner_id, 'owner': 1, 'name': 'Primary'}])
 
     def test_lists_are_scoped(self):
         own=self.upload().json; other=self.upload(secret=self.other).json
