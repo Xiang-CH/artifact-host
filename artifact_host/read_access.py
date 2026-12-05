@@ -5,7 +5,8 @@ import secrets
 import time
 import sqlite3
 from werkzeug.security import generate_password_hash, check_password_hash
-from flask import make_response, render_template_string
+from flask import make_response, render_template_string, request
+from artifact_host.icons import link_tags
 from artifact_host.storage import InvalidUpload
 from artifact_host import storage
 from artifact_host.isolation import resource_paths
@@ -99,7 +100,8 @@ def check_password(row, password):
 
 
 def password_page(failed=False, status=401):
-    response = make_response(render_template_string('''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>访问密码</title><style>
+    icons = link_tags(request.script_root)
+    response = make_response(render_template_string('''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>访问密码</title>''' + icons + '''<style>
     :root{color-scheme:light dark;font-family:system-ui,sans-serif}body{margin:0;min-height:100vh;display:grid;place-items:center;background:light-dark(#fff,#191919);color:light-dark(#37352f,#d4d4d4)}main{width:min(360px,calc(100vw - 48px));padding:32px 0}h1{font-size:26px}p{line-height:1.7;color:light-dark(#757575,#aaa)}input,button{box-sizing:border-box;width:100%;min-height:44px;font:inherit;border:1px solid #8885;border-radius:6px;padding:10px 14px}button{margin-top:14px;cursor:pointer}label{display:block;margin:24px 0 10px}.error{color:light-dark(#b42318,#ffb4ab)}
-    </style><main><h1>此文件需要访问密码</h1><p>验证后，此浏览器将记住 30 天。密码变更后需要重新验证。</p>{% if failed %}<p class="error" role="alert">密码不正确，请重试。</p>{% endif %}<form method="post"><label for="password">访问密码</label><input id="password" name="password" type="password" required autocomplete="current-password" autofocus><button>打开文件</button></form></main></html>''', failed=failed), status)
+    </style></head><body><main><h1>此文件需要访问密码</h1><p>验证后，此浏览器将记住 30 天。密码变更后需要重新验证。</p>{% if failed %}<p class="error" role="alert">密码不正确，请重试。</p>{% endif %}<form method="post"><label for="password">访问密码</label><input id="password" name="password" type="password" required autocomplete="current-password" autofocus><button>打开文件</button></form></main></body></html>''', failed=failed), status)
     return response

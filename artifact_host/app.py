@@ -24,6 +24,7 @@ from artifact_host import storage
 from artifact_host.rendering import CACHE_DIR, render_bundle
 from artifact_host import read_access
 from artifact_host.rate_limit import RateLimit, client_address
+from artifact_host.icons import csp_sources
 from artifact_host.isolation import DENY_CSP, content_policy, remembered_read_context, resource_paths
 
 ROOT = storage.ROOT
@@ -126,9 +127,11 @@ def create_app(private=False):
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=(), payment=()'
         response.headers['Content-Security-Policy'] = (
-            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" if private else getattr(response, 'artifact_policy', ARTIFACT_CSP))
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" if private else getattr(response, 'artifact_policy', ARTIFACT_CSP))
         if getattr(response, 'password_prompt', False):
-            response.headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+            response.headers['Content-Security-Policy'] = (
+                "default-src 'none'; style-src 'unsafe-inline'; img-src " + csp_sources(PUBLIC, request.script_root)
+                + "; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
             # no-referrer makes HTML form navigation serialize Origin as null.
             # Keep exact-Origin CSRF validation while suppressing external referrers.
             response.headers['Referrer-Policy'] = 'same-origin'
@@ -161,6 +164,18 @@ def create_app(private=False):
         with storage.database() as connection:
             connection.execute('SELECT 1').fetchone()
         return {'ok': True}
+
+    @app.get('/favicon.ico')
+    def favicon_ico():
+        return send_file(Path(__file__).parent / 'favicon.ico', mimetype='image/x-icon', conditional=False)
+
+    @app.get('/favicon.svg')
+    def favicon_svg():
+        return send_file(Path(__file__).parent / 'favicon.svg', mimetype='image/svg+xml', conditional=False)
+
+    @app.get('/apple-touch-icon.png')
+    def apple_touch_icon():
+        return send_file(Path(__file__).parent / 'apple-touch-icon.png', mimetype='image/png', conditional=False)
 
     if private:
         @app.get('/')

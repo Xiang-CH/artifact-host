@@ -42,6 +42,7 @@ def main():
     import nh3
     import markdown
     from html import escape
+    from artifact_host.icons import link_tags, mount_prefix
     source, target = map(Path, sys.argv[1:3])
     text = source.read_bytes()
     if len(text) > MAX_MARKDOWN:
@@ -54,7 +55,8 @@ def main():
     css = (assets / 'markdown.css').read_text()
     script = (assets / 'markdown.js').read_text()
     title = escape(source.name)
-    result = ('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+'</title><style>'+css+'</style></head><body><header class="document-bar"><span class="document-name">'+title+'</span><select id="document-theme" aria-label="文档显示模式"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></header><main class="document"><article>'+html+'</article><footer class="document-footer">Published with Artifact Host</footer></main><script id="document-theme-controller">'+script+'</script></body></html>').encode()
+    icons = link_tags(mount_prefix())
+    result = ('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+'</title>'+icons+'<style>'+css+'</style></head><body><header class="document-bar"><span class="document-name">'+title+'</span><select id="document-theme" aria-label="文档显示模式"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></header><main class="document"><article>'+html+'</article><footer class="document-footer">Published with Artifact Host</footer></main><script id="document-theme-controller">'+script+'</script></body></html>').encode()
     if len(result) > maximum:
         raise ValueError('Rendered output too large')
     target.write_bytes(result)
