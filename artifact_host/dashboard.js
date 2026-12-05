@@ -81,12 +81,23 @@ async function load() {
   element('page-label').textContent = '第 ' + (Math.floor(offset/100)+1) + ' 页 · 当前页 ' + artifacts.length + ' 项';
   for (const token of tokens) {
     const row = document.createElement('p'); row.className = 'token-row';
-    row.append(text('span',token.id + (token.owner ? ' · Owner' : ' · Agent')));
-    if (!token.owner) row.append(action('撤销凭证', async () => {
-      if (window.confirm('撤销此 Agent token？它将无法继续上传或管理文件。')) {
-        await api('DELETE', '/api/tokens/' + encodeURIComponent(token.id)); await load();
-      }
-    }));element('tokens').append(row);
+    const info = text('span', '', 'token-info');
+    info.append(text('strong', token.name || '未命名'), text('span', token.id + (token.owner ? ' · Owner' : ' · Agent'), 'token-id'));
+    const actions = text('span', '', 'token-actions');
+    const rename = action('编辑名称', () => openTokenEditor(token));
+    rename.className = 'token-rename';
+    actions.append(rename);
+    if (!token.owner) {
+      const revoke = action('撤销凭证', async () => {
+        if (window.confirm('撤销此 Agent token？它将无法继续上传或管理文件。')) {
+          await api('DELETE', '/api/tokens/' + encodeURIComponent(token.id)); await load();
+        }
+      });
+      revoke.className = 'token-revoke';
+      actions.append(revoke);
+    }
+    row.append(info, actions);
+    element('tokens').append(row);
   }
 }
 element('load').addEventListener('click', () => run(async () => { await api('POST','/api/session'); element('key').value=''; await load(); }));
@@ -96,10 +107,60 @@ element('filter').addEventListener('change', () => run(async () => { category = 
 function chooseCategory(value) { category=value;offset=0;element('filter').value=value==='active'?'active':'all';element('files-nav').classList.toggle('active',value==='active');element('archive-nav').classList.toggle('active',value==='archive');return load(); }
 element('files-nav').addEventListener('click', () => run(() => chooseCategory('active')));
 element('archive-nav').addEventListener('click', () => run(() => chooseCategory('archive')));
-element('new-token').addEventListener('click', () => run(async () => {
-  const token = await api('POST', '/api/tokens'); await load();
-  element('status').textContent = '请立即保存，token 仅显示一次：' + token.token;
-}));
+const tokenEditor = element('token-editor');
+const tokenName = element('token-name');
+const tokenSave = element('token-save');
+const tokenCancel = element('token-cancel');
+const tokenError = element('token-error');
+let editingToken;
+function openTokenEditor(token) {
+  editingToken = token;
+  element('token-editor-title').textContent = token ? '编辑凭证名称' : '创建 Agent token';
+  element('token-editor-id').textContent = token ? token.id : '';
+  tokenName.value = token?.name || '';
+  tokenSave.textContent = token ? '保存' : '创建';
+  tokenError.textContent = '';
+  tokenEditor.showModal();
+}
+element('new-token').addEventListener('click', () => openTokenEditor());
+tokenCancel.addEventListener('click', () => tokenEditor.close());
+tokenEditor.addEventListener('cancel', event => {
+  if (tokenSave.disabled) event.preventDefault();
+});
+element('token-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (tokenSave.disabled) return;
+  const name = tokenName.value.trim();
+  if ([...name].length > 80) {
+    tokenError.textContent = '凭证名称最多 80 个字符。';
+    return;
+  }
+  tokenError.textContent = '';
+  tokenSave.disabled = tokenCancel.disabled = tokenName.disabled = true;
+  let status;
+  try {
+    if (editingToken) {
+      await api('PATCH', '/api/tokens/' + encodeURIComponent(editingToken.id), {name});
+      status = '已保存凭证名称。';
+    } else {
+      const token = await api('POST', '/api/tokens', {name});
+      status = '请立即保存，token 仅显示一次：' + token.token;
+    }
+    tokenEditor.close();
+  } catch (error) {
+    tokenError.textContent = error.message;
+    return;
+  } finally {
+    tokenSave.disabled = tokenCancel.disabled = tokenName.disabled = false;
+  }
+  element('status').textContent = status;
+  try { await load(); }
+  catch (_) {
+    if (element('status').textContent === status) {
+      element('status').append(' 列表刷新失败，请手动刷新。');
+    }
+  }
+});
 element('forget').addEventListener('click', () => run(async () => {
   await api('DELETE','/api/session');
   listGeneration++;
